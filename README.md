@@ -640,12 +640,15 @@ This is what we are building next. Each item is a good first issue or a bigger p
 
 ## Contributing
 
-Pull requests are welcome. Tests run offline with no network and no real input. Read [CONTRIBUTING.md](CONTRIBUTING.md) for setup and the rules that keep this safe to run on people's machines.
+Contributions are welcome, from first-timers too. The short version:
 
-```bash
-python -m pytest tests       # Python tests, offline
-make test                    # Python tests, then Swift tests (macOS)
-```
+1. **Pick an issue** from the [open issues](https://github.com/harshbopaliya/opendive/issues) (new here? try a [`good first issue`](https://github.com/harshbopaliya/opendive/issues?q=is%3Aopen+label%3A%22good+first+issue%22)) and comment **"I'm picking this"** with a one-line plan, so nobody else builds the same thing. Unclaimed after 7 days without an update, it is free again.
+2. **Fork the repo and create a feature branch** from the latest `main`, named `<type>/<issue>-<short-description>`, for example `feat/12-indian-number-format` or `fix/31-sarvam-timeout`. Never work on `main`.
+3. **Make the change with offline tests**, and run `python -m pytest tests`.
+4. **Open a pull request** to `main` with `Closes #<issue>` in the description and fill in the template: what changed, how you tested it.
+5. **Respond to review**; the PR is squash-merged.
+
+The full guide, with commit message style and the project's safety rules, is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
