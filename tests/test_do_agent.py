@@ -8,7 +8,6 @@ import asyncio
 import base64
 import json
 import sys
-from pathlib import Path
 from unittest.mock import patch
 
 import httpx
@@ -28,14 +27,14 @@ from opendive.providers import get_provider
 
 # ------------------------------------------------------------------ parsing
 def test_parse_reads_actions_and_skips_prose():
-    text = '''Sure, here is the plan:
+    text = """Sure, here is the plan:
 ```
 run "New-Item -ItemType File hello.py"
 - browser open example.com
 2. find "*.pdf"
 say: "हो गया"
 done "Made hello.py"
-```'''
+```"""
     acts = parse(text)
     assert [a.verb for a in acts] == ["run", "browser", "find", "say", "done"]
     assert acts[0].arg == "New-Item -ItemType File hello.py"
@@ -102,7 +101,7 @@ def test_guess_language_from_script():
     assert guess_language("मेरे Desktop पर फ़ाइल बनाओ") == "hi"
     assert guess_language("என் கோப்புகளை காட்டு") == "ta"
     assert guess_language("ನನ್ನ ಫೈಲ್") == "kn"
-    assert guess_language("Desktop par file banao") == ""
+    assert guess_language("Open the desktop folder") == ""
 
 
 # ------------------------------------------------------------- Sarvam STT
@@ -240,12 +239,21 @@ def _agent(tmp_path, replies, confirm=True):
     hooks = Hooks(confirm=lambda q: asked.append(q) or confirm, say=said.append)
     tree = FileTree(tmp_path / "data", roots=[tmp_path])
     model = ScriptedModel(replies)
-    return DoAgent(model, hooks, str(tmp_path / "data"), language="hi", cwd=str(tmp_path), tree=tree), model, said, asked
+    return (
+        DoAgent(model, hooks, str(tmp_path / "data"), language="hi", cwd=str(tmp_path), tree=tree),
+        model,
+        said,
+        asked,
+    )
 
 
 def test_agent_runs_shell_and_finishes(tmp_path):
     py = sys.executable.replace("\\", "/")
-    cmd = f'& "{py}" -c "open(\'hello.py\',\'w\').write(\'print(1)\')"' if sys.platform == "win32" else f'"{py}" -c "open(\'hello.py\',\'w\').write(\'print(1)\')"'
+    cmd = (
+        f"& \"{py}\" -c \"open('hello.py','w').write('print(1)')\""
+        if sys.platform == "win32"
+        else f"\"{py}\" -c \"open('hello.py','w').write('print(1)')\""
+    )
     reply1 = "run " + json.dumps(cmd)
     agent, model, said, asked = _agent(tmp_path, [reply1, 'done "hello.py बना दी"'])
     out = asyncio.run(agent.run("Desktop par hello.py banao"))
@@ -297,3 +305,75 @@ def test_app_catalog_lookup():
     assert apps.lookup("Godot").name == "godot"
     res = apps.run("nope", [])
     assert res.code == 2
+
+
+@pytest.mark.parametrize(
+    "task, expected",
+    [
+        ("Desktop par file banao", "hi"),
+        ("MUJHE weather batao!", "hi"),
+        ("Oka file create cheyyi", "te"),
+        ("Oru file uruvakku", "ta"),
+        ("File create maadi", "kn"),
+        ("File create cheyyuka", "ml"),
+        ("File banva", "mr"),
+        ("File banan korun", "bn"),
+        ("File banavo", "gu"),
+        ("Mainu file banaao", "pa"),
+        ("File banantu", "or"),
+        ("Open the desktop folder", ""),
+        ("Create a Python file", ""),
+        ("Show me a horse's mane", ""),
+        ("Find the phrase joie de vivre", ""),
+        ("", ""),
+        ("12345", ""),
+        ("banao cheyyi", ""),
+        ("ban aobanao", ""),
+        ("என் கோப்புகளை காட்டு banao", "ta"),
+    ],
+)
+def test_guess_language_romanized(task, expected):
+    assert guess_language(task) == expected
+
+
+@pytest.mark.parametrize(
+    "task, configured, expected, spoken",
+    [
+        ("Desktop par file banao", "", "hi", "hi"),
+        ("File create cheyyi", "", "te", "te"),
+        ("Open the browser", "", "", "en"),
+        ("Desktop par file banao", "ta", "ta", "ta"),
+    ],
+)
+def test_typed_task_reply_language(tmp_path, task, configured, expected, spoken):
+    from argparse import Namespace
+    from opendive.do_cli import cmd_do
+
+    cfg = Config()
+    cfg.stt_language = configured
+
+    args = Namespace(
+        task=[task],
+        voice=False,
+        voice_file=None,
+        speak=True,
+        quiet=True,
+        no_gui=True,
+        cwd=str(tmp_path),
+        max_turns=1,
+    )
+
+    model = ScriptedModel(['done "Task completed"'])
+    with (
+        patch("opendive.providers.get_provider", return_value=model),
+        patch.object(agent_mod, "FileTree", return_value=FileTree(str(tmp_path), roots=[tmp_path])),
+        patch.object(agent_mod.apps, "installed", return_value={}),
+        patch.object(agent_mod.browser, "available", return_value=False),
+        patch.object(tts, "speak", return_value=True) as speak,
+    ):
+        assert cmd_do(args, cfg) == 0
+
+    speak.assert_called_once_with("Task completed", spoken, cfg)
+    system = model.seen[0][0].content
+    language = agent_mod.language_name(expected) if expected else "the language the user writes in"
+    assert f"Write every say, ask and done text in {language}." in system

@@ -5,10 +5,11 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import sys
 import threading
 
-from .config import Config, split_spec
+from .config import Config
 
 SARVAM_STT = "sarvam:saaras:v4"
 RATE = 16000
@@ -18,15 +19,38 @@ MAX_RECORD_S = 29.5  # Sarvam's REST limit is 30 s
 # Unicode blocks of Indian scripts -> the language most written in each.
 # Devanagari is shared (Hindi, Marathi, Nepali, ...): Hindi is the default.
 SCRIPTS = (
-    (0x0900, 0x097F, "hi"), (0x0980, 0x09FF, "bn"), (0x0A00, 0x0A7F, "pa"), (0x0A80, 0x0AFF, "gu"),
-    (0x0B00, 0x0B7F, "or"), (0x0B80, 0x0BFF, "ta"), (0x0C00, 0x0C7F, "te"), (0x0C80, 0x0CFF, "kn"),
-    (0x0D00, 0x0D7F, "ml"), (0x0600, 0x06FF, "ur"), (0xABC0, 0xABFF, "mni"), (0x1C50, 0x1C7F, "sat"),
+    (0x0900, 0x097F, "hi"),
+    (0x0980, 0x09FF, "bn"),
+    (0x0A00, 0x0A7F, "pa"),
+    (0x0A80, 0x0AFF, "gu"),
+    (0x0B00, 0x0B7F, "or"),
+    (0x0B80, 0x0BFF, "ta"),
+    (0x0C00, 0x0C7F, "te"),
+    (0x0C80, 0x0CFF, "kn"),
+    (0x0D00, 0x0D7F, "ml"),
+    (0x0600, 0x06FF, "ur"),
+    (0xABC0, 0xABFF, "mni"),
+    (0x1C50, 0x1C7F, "sat"),
 )
 
 
+# Common romanized task words, avoiding ambiguous English words.
+ROMANIZED_WORDS = {
+    "hi": {"banao", "banado", "karo", "kardo", "mujhe", "dikhao", "batao", "kholo", "chahiye"},
+    "te": {"cheyyi", "cheyandi", "chupinchu", "cheppu", "teruvu", "naaku", "kavali"},
+    "ta": {"seyyavum", "uruvakku", "kaattu", "thirakka", "vendum", "pannunga", "enakku"},
+    "kn": {"maadi", "maadu", "torisi", "tereyiri", "nanage", "beku"},
+    "ml": {"cheyyuka", "kaanikkuka", "thurakkuka", "enikku", "venam", "undaakkuka"},
+    "mr": {"kara", "banva", "dakhva", "sanga", "majhya", "pahije"},
+    "bn": {"korun", "koro", "banan", "dekhao", "dekhun", "amar", "khulun"},
+    "gu": {"banavo", "batavo", "kholavo", "karjo"},
+    "pa": {"banaao", "dikhaao", "khollo", "mainu", "chahida", "dasso"},
+    "or": {"karantu", "dekhantu", "kholantu", "banantu", "darkar"},
+}
+
+
 def guess_language(text: str) -> str:
-    """The language of typed text from its script ("" for Latin script,
-    where Hinglish and English look alike: the model then replies in kind)."""
+    """Prefer native scripts, then recognizable romanized task words."""
     counts: dict[str, int] = {}
     for ch in text:
         cp = ord(ch)
@@ -34,7 +58,14 @@ def guess_language(text: str) -> str:
             if lo <= cp <= hi:
                 counts[lang] = counts.get(lang, 0) + 1
                 break
-    return max(counts, key=counts.get) if counts else ""
+    if counts:
+        return max(counts, key=counts.get)
+
+    words = set(re.findall(r"\b[a-z]+\b", text.lower()))
+    scores = {lang: len(words & vocabulary) for lang, vocabulary in ROMANIZED_WORDS.items()}
+    best = max(scores.values())
+    matches = [lang for lang, score in scores.items() if score == best]
+    return matches[0] if best and len(matches) == 1 else ""
 
 
 def pick_stt(cfg: Config, explicit: str | None) -> str:
@@ -139,8 +170,9 @@ def cmd_do(args, cfg: Config) -> int:
         print(f"error: model {cfg.provider}: {exc}", file=sys.stderr)
         return 2
     hooks = Hooks(confirm=confirm, say=say, log=log, gui=None if args.no_gui else gui_handoff(cfg.provider))
-    agent = DoAgent(provider, hooks, cfg.data_dir, language=language, cwd=args.cwd or os.getcwd(),
-                    max_turns=args.max_turns or 15)
+    agent = DoAgent(
+        provider, hooks, cfg.data_dir, language=language, cwd=args.cwd or os.getcwd(), max_turns=args.max_turns or 15
+    )
     print(f"Model: {cfg.provider}" + (f" | language: {language}" if language else ""), flush=True)
     try:
         outcome = asyncio.run(agent.run(task))
