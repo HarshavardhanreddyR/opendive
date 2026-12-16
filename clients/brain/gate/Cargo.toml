@@ -1,0 +1,17 @@
+[package]
+name = "opendive-gate"
+description = "Opendive brain safety gate in Rust: deny text and key-combination rules, verdict for verdict with the Python gate"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+opendive-lines.workspace = true
+opendive-pycompat.workspace = true
+regex.workspace = true
+fancy-regex.workspace = true
+
+[dev-dependencies]
+serde.workspace = true
+serde_json.workspace = true
