@@ -106,6 +106,10 @@ Text results cost far fewer tokens than screenshots, so tasks finish faster and 
 
 ## Indian languages
 
+For Indian-language replies, the planner is instructed to use Indian numbering
+(for example, 1.5 lakh and 2 crore) and DD/MM/YYYY dates (for example,
+16/12/2026). Commands, paths and code retain their original formats.
+
 | | Languages | How |
 |---|---|---|
 | Understanding your voice | All 22 scheduled languages: Assamese, Bengali, Bodo, Dogri, Gujarati, Hindi, Kannada, Kashmiri, Konkani, Maithili, Malayalam, Manipuri, Marathi, Nepali, Odia, Punjabi, Sanskrit, Santali, Sindhi, Tamil, Telugu, Urdu, plus English and mixed speech such as Hinglish | `sarvam:saaras:v4` (default when `SARVAM_API_KEY` is set), up to 30 seconds per request |

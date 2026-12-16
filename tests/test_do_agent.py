@@ -8,7 +8,6 @@ import asyncio
 import base64
 import json
 import sys
-from pathlib import Path
 from unittest.mock import patch
 
 import httpx
@@ -28,14 +27,14 @@ from opendive.providers import get_provider
 
 # ------------------------------------------------------------------ parsing
 def test_parse_reads_actions_and_skips_prose():
-    text = '''Sure, here is the plan:
+    text = """Sure, here is the plan:
 ```
 run "New-Item -ItemType File hello.py"
 - browser open example.com
 2. find "*.pdf"
 say: "हो गया"
 done "Made hello.py"
-```'''
+```"""
     acts = parse(text)
     assert [a.verb for a in acts] == ["run", "browser", "find", "say", "done"]
     assert acts[0].arg == "New-Item -ItemType File hello.py"
@@ -240,12 +239,21 @@ def _agent(tmp_path, replies, confirm=True):
     hooks = Hooks(confirm=lambda q: asked.append(q) or confirm, say=said.append)
     tree = FileTree(tmp_path / "data", roots=[tmp_path])
     model = ScriptedModel(replies)
-    return DoAgent(model, hooks, str(tmp_path / "data"), language="hi", cwd=str(tmp_path), tree=tree), model, said, asked
+    return (
+        DoAgent(model, hooks, str(tmp_path / "data"), language="hi", cwd=str(tmp_path), tree=tree),
+        model,
+        said,
+        asked,
+    )
 
 
 def test_agent_runs_shell_and_finishes(tmp_path):
     py = sys.executable.replace("\\", "/")
-    cmd = f'& "{py}" -c "open(\'hello.py\',\'w\').write(\'print(1)\')"' if sys.platform == "win32" else f'"{py}" -c "open(\'hello.py\',\'w\').write(\'print(1)\')"'
+    cmd = (
+        f"& \"{py}\" -c \"open('hello.py','w').write('print(1)')\""
+        if sys.platform == "win32"
+        else f"\"{py}\" -c \"open('hello.py','w').write('print(1)')\""
+    )
     reply1 = "run " + json.dumps(cmd)
     agent, model, said, asked = _agent(tmp_path, [reply1, 'done "hello.py बना दी"'])
     out = asyncio.run(agent.run("Desktop par hello.py banao"))
@@ -297,3 +305,24 @@ def test_app_catalog_lookup():
     assert apps.lookup("Godot").name == "godot"
     res = apps.run("nope", [])
     assert res.code == 2
+
+
+@pytest.mark.parametrize(
+    "language",
+    [*stt_mod.INDIAN_LANGUAGES, "hi-IN", "te_IN", "TA"],
+)
+def test_planner_uses_indian_number_formats(language):
+    prompt = agent_mod.system_prompt(language, {}, False, "", ".")
+    assert "1.5 lakh" in prompt
+    assert "2 crore" in prompt
+    assert "DD/MM/YYYY" in prompt
+    assert "16/12/2026" in prompt
+    assert "Do not change numbers or dates in commands, paths or code." in prompt
+
+
+@pytest.mark.parametrize("language", ["en", "en-US", "fr", "de", "", "auto"])
+def test_planner_preserves_other_language_formats(language):
+    prompt = agent_mod.system_prompt(language, {}, False, "", ".")
+    assert "1.5 lakh" not in prompt
+    assert "2 crore" not in prompt
+    assert "DD/MM/YYYY" not in prompt

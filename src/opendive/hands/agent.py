@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from ..audio.stt import language_name
+from ..audio.stt import INDIAN_LANGUAGES, language_name, normalize_language
 from ..types import Message
 from . import apps, browser, shell
 from .filetree import FileTree
@@ -107,16 +107,25 @@ class Outcome:
 
 def system_prompt(language: str, found_apps: dict[str, str], has_browser: bool, tree_summary: str, cwd: str) -> str:
     lang = language_name(language) if language else "the language the user writes in"
+    indian_format = ""
+    if normalize_language(language) in INDIAN_LANGUAGES:
+        indian_format = (
+            "\n- Use Indian numbering in user-facing replies: "
+            "lakh and crore (for example, 1.5 lakh instead of 150,000 "
+            "and 2 crore instead of 20,000,000). "
+            "Use DD/MM/YYYY for dates (for example, 16/12/2026). "
+            "Do not change numbers or dates in commands, paths or code."
+        )
     os_name = f"{platform.system()} {platform.release()}"
     return f"""You are Opendive, an agent that does tasks on the user's computer for people who are not technical.
 They only see the result. Do the task with as few steps as possible.
 
-Computer: {os_name}. Shell: {shell.shell_name()}. Home: {Path.home()}. Working folder: {cwd}. Date: {time.strftime('%Y-%m-%d')}.
+Computer: {os_name}. Shell: {shell.shell_name()}. Home: {Path.home()}. Working folder: {cwd}. Date: {time.strftime("%Y-%m-%d")}.
 
 Write actions, one per line, and nothing else. Use the first one that can do the job:
   run "command"            one {shell.shell_name()} command. Its output comes back to you.
   app NAME ARGS...         an installed app's own command line (list below).
-  browser ARGS...          the web browser through agent-browser{'' if has_browser else ' (NOT installed: avoid)'}:
+  browser ARGS...          the web browser through agent-browser{"" if has_browser else " (NOT installed: avoid)"}:
                            browser open URL | browser snapshot -i | browser click @e1 | browser fill @e2 "text"
                            | browser press Enter | browser get url | browser get text @e3 | browser close
                            After open or click, take a new snapshot before using refs again.
@@ -130,7 +139,7 @@ Write actions, one per line, and nothing else. Use the first one that can do the
   done "summary"           finish. One or two plain sentences: what you did and where the result is.
 
 Rules:
-- Write every say, ask and done text in {lang}. Commands, paths and code stay as they are.
+- Write every say, ask and done text in {lang}. Commands, paths and code stay as they are.{indian_format}
 - Prefer run and app over browser, and browser over gui. Never use gui for files, folders, documents or settings.
 - Write files with run (for example Set-Content or a here-string on Windows, cat <<'EOF' elsewhere) in the folder the user named;
   if none, use Desktop or Documents.
@@ -147,8 +156,16 @@ The user's folders (find and tree search these):
 
 
 class DoAgent:
-    def __init__(self, provider, hooks: Hooks, data_dir: str, language: str = "", cwd: str | None = None,
-                 max_turns: int = MAX_TURNS, tree: FileTree | None = None):
+    def __init__(
+        self,
+        provider,
+        hooks: Hooks,
+        data_dir: str,
+        language: str = "",
+        cwd: str | None = None,
+        max_turns: int = MAX_TURNS,
+        tree: FileTree | None = None,
+    ):
         self.provider = provider
         self.hooks = hooks
         self.language = language
@@ -207,7 +224,11 @@ class DoAgent:
             actions = parse(reply)[:MAX_ACTIONS_PER_TURN]
             messages.append(Message("assistant", reply))
             if not actions:
-                messages.append(Message("user", "Write actions only, one per line (run, app, browser, find, tree, gui, ask, say, done)."))
+                messages.append(
+                    Message(
+                        "user", "Write actions only, one per line (run, app, browser, find, tree, gui, ask, say, done)."
+                    )
+                )
                 continue
             results: list[str] = []
             for i, action in enumerate(actions, 1):
@@ -237,6 +258,10 @@ def gui_handoff(provider_spec: str) -> Callable[[str], str]:
             proc = subprocess.run(argv, timeout=900, env=dict(os.environ))
         except subprocess.TimeoutExpired:
             return "the screen agent ran out of time"
-        return "the screen agent finished" if proc.returncode == 0 else f"the screen agent stopped (exit {proc.returncode})"
+        return (
+            "the screen agent finished"
+            if proc.returncode == 0
+            else f"the screen agent stopped (exit {proc.returncode})"
+        )
 
     return go
